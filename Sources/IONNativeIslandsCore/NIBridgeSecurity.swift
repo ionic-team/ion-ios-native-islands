@@ -71,7 +71,11 @@ enum NIBridgeSecurity {
         NILayoutValidation.validIdentifier(value) ? nil : NIBridgeError("invalid_request", "malformed \(kind)")
     }
 
-    private static func isJSONValue(_ value: Any) -> Bool {
+    /// How deeply params may nest: far more than any component needs, few enough to walk safely.
+    static let maxDepth = 64
+
+    private static func isJSONValue(_ value: Any, depth: Int = 0) -> Bool {
+        guard depth <= maxDepth else { return false }
         if value is NSNull || value is String {
             return true
         }
@@ -82,14 +86,14 @@ enum NIBridgeSecurity {
             return number.doubleValue.isFinite
         }
         if let array = value as? [Any] {
-            return array.allSatisfy { isJSONValue($0) }
+            return array.allSatisfy { isJSONValue($0, depth: depth + 1) }
         }
         if let object = value as? [String: Any] {
-            return object.values.allSatisfy { isJSONValue($0) }
+            return object.values.allSatisfy { isJSONValue($0, depth: depth + 1) }
         }
         if let dictionary = value as? NSDictionary {
             return dictionary.allSatisfy { key, child in
-                key is String && isJSONValue(child)
+                key is String && isJSONValue(child, depth: depth + 1)
             }
         }
         return false

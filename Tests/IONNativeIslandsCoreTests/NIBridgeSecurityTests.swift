@@ -31,6 +31,19 @@ final class NIBridgeSecurityTests: XCTestCase {
         XCTAssertNil(NIBridgeSecurity.commandInstance(NSNumber(value: 2.5)))
         XCTAssertNil(NIBridgeSecurity.commandInstance(true))
     }
+
+    func testRefusesAnInstanceTooLargeForAnInteger() {
+        XCTAssertNil(NIBridgeSecurity.commandInstance(NSNumber(value: 9_223_372_036_854_775_808.0)))
+    }
+
+    func testRefusesParamsNestedTooDeeplyToWalk() {
+        var nested: Any = 1
+        for _ in 0 ..< 10_000 { nested = [nested] }
+        XCTAssertEqual(command(method: "update", params: ["value": nested]).failure?.code, "invalid_request")
+        var shallow: Any = 1
+        for _ in 0 ..< 20 { shallow = [shallow] }
+        XCTAssertEqual(try command(method: "update", params: ["value": shallow]).get(), .update)
+    }
 }
 
 private extension Result {

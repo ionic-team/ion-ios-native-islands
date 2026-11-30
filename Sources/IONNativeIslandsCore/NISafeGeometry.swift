@@ -62,7 +62,8 @@ enum NISafeGeometry {
         guard
             allowsEmpty ? width >= 0 : width > 0,
             allowsEmpty ? height >= 0 : height > 0,
-            radii.allSatisfy({ $0 >= 0 })
+            radii.allSatisfy({ $0 >= 0 }),
+            ([x, y, width, height] + radii).allSatisfy({ abs($0) <= maxGeometry })
         else {
             return nil
         }
@@ -81,6 +82,12 @@ enum NISafeGeometry {
         )
     }
 
+    /// The largest magnitude a number the page sends may have: far above any time or offset it
+    /// sends, and far below where arithmetic on it overflows to infinity or out of an Int.
+    static let maxMagnitude = 1e15
+    /// The largest coordinate or size, in CSS px, a region may have, so device pixels stay in range.
+    static let maxGeometry = 1e8
+
     static func strictNumber(_ value: Any?) -> Double? {
         guard
             let number = value as? NSNumber,
@@ -88,7 +95,8 @@ enum NISafeGeometry {
         else {
             return nil
         }
-        return number.doubleValue.isFinite ? number.doubleValue : nil
+        let double = number.doubleValue
+        return double.isFinite && abs(double) <= maxMagnitude ? double : nil
     }
 
     /// `value` as an array of exactly `count` finite numbers.
@@ -103,7 +111,8 @@ enum NISafeGeometry {
             let number = strictNumber(value),
             number.rounded(.towardZero) == number,
             number >= Double(Int.min),
-            number <= Double(Int.max)
+            // Double(Int.max) rounds up to 2^63, which no Int holds.
+            number < Double(Int.max)
         else {
             return nil
         }
