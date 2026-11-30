@@ -1,6 +1,6 @@
 {
   "name": "IONNativeIslandsLib",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Library for compositing native island views into web content on iOS.",
   "author": "OutSystems Mobile Ecosystem",
   "email": "rd.mobileecosystem.team@outsystems.com",

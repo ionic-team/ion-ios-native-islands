@@ -1,3 +1,11 @@
+## [1.0.1](https://github.com/ionic-team/ion-ios-native-islands/compare/1.0.0...1.0.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* name the island when its motion path is refused ([fa01c9f](https://github.com/ionic-team/ion-ios-native-islands/commit/fa01c9f141eb205951cb01da69f990d5d4d57e15))
+* refuse numbers too large to compute with and params nested too deeply to walk ([5ae2648](https://github.com/ionic-team/ion-ios-native-islands/commit/5ae264844e9f27568d0dc676c9c1ff4e30f7c00f))
+
 # 1.0.0 (2026-11-25)
 
 
