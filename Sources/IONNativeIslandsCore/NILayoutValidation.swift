@@ -68,10 +68,12 @@ enum NILayoutValidation {
                 )
             if let error { throw Refusal(error) }
         }
+        // A refusal names the island as 'id', so the page holds out only that island.
         for (index, component) in components.enumerated() {
-            try checkPath(component, label: "component \(index)")
+            let name = (component["id"] as? String).map { "component '\($0)'" } ?? "component \(index)"
+            try checkPath(component, label: name)
             for (clip, region) in (component["clips"] as? [[String: Any]] ?? []).enumerated() {
-                try checkPath(region, label: "clip \(clip) of component \(index)")
+                try checkPath(region, label: "clip \(clip) of \(name)")
             }
         }
         for (index, container) in scrollContainers.enumerated() {

@@ -186,6 +186,8 @@ final class NIMotionTests: XCTestCase {
         )
         XCTAssertNotNil(NIMotionPayload.validate(payload(easing: ["bezier": [2, 0, 0, 1]])).error)
         XCTAssertNotNil(NIMotionPayload.validate(payload(easing: ["steps": 0, "jump": "end"])).error)
+        // A step count too large for an integer is refused, not converted.
+        XCTAssertNotNil(NIMotionPayload.validate(payload(easing: ["steps": 1e300, "jump": "end"])).error)
         XCTAssertNotNil(NIMotionPayload.validate(payload(easing: ["bezier": [0, 0, 1, 1], "steps": 2])).error)
         var infinite = payload()
         var animations = infinite[0]["animations"] as? [[String: Any]] ?? []
@@ -269,7 +271,7 @@ final class NIMotionTests: XCTestCase {
             NILayoutValidation.error(
                 components: [component], order: ["island"], exclusions: [:], cutouts: [:], motions: payload()
             ),
-            "component 0 motionPath references unknown motion 'motion-9'"
+            "component 'island' motionPath references unknown motion 'motion-9'"
         )
         var known = component
         known["motionPath"] = ["motion-1"]

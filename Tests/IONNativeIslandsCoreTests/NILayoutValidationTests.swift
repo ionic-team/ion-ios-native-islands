@@ -307,4 +307,12 @@ final class NILayoutValidationTests: XCTestCase {
             "cutout 0 for 'map' is invalid"
         )
     }
+
+    func testARefusedMotionPathNamesItsIsland() {
+        var component = components[0]
+        component["motionPath"] = ["missing"]
+        let error = NILayoutValidation.error(components: [component], order: ["map"], exclusions: [:], cutouts: [:])
+        // The page fails only the island a refusal names, so it must name it as 'id'.
+        XCTAssertTrue(error?.contains("'map'") == true, error ?? "accepted")
+    }
 }
