@@ -19,11 +19,11 @@ enum NIIslandCommand: Equatable {
 
 /// Shape checks on what the page sends before native acts on it.
 enum NIBridgeSecurity {
+    /// Checks a command's envelope. Its params are checked with the operation payload that carries them.
     static func command(
         island: String,
         type: String,
         method: String,
-        params: [String: Any],
         instance: Int?
     )
         -> Result<NIIslandCommand, NIBridgeError> {
@@ -43,9 +43,6 @@ enum NIBridgeSecurity {
             command = .update
         default:
             return .failure(NIBridgeError("unknown_command", "'\(method)' is not a supported native component command"))
-        }
-        guard isJSONValue(params) else {
-            return .failure(NIBridgeError("invalid_request", "command params must be JSON-compatible"))
         }
         return .success(command)
     }
@@ -74,27 +71,55 @@ enum NIBridgeSecurity {
     /// How deeply params may nest: far more than any component needs, few enough to walk safely.
     static let maxDepth = 64
 
-    private static func isJSONValue(_ value: Any, depth: Int = 0) -> Bool {
+    private static let stringType = CFStringGetTypeID()
+    private static let numberType = CFNumberGetTypeID()
+    private static let booleanType = CFBooleanGetTypeID()
+    private static let nullType = CFNullGetTypeID()
+    private static let arrayType = CFArrayGetTypeID()
+    private static let dictionaryType = CFDictionaryGetTypeID()
+
+    /// Reads each value by its Core Foundation type: a Swift `as?` per value, or a cast of each level
+    /// to `[Any]` or `[String: Any]`, costs milliseconds on a payload of a thousand values. A Swift
+    /// value is bridged once here, so one with no JSON type (a `Date`) is still refused.
+    private static func isJSONValue(_ value: Any) -> Bool {
+        isJSONObject(value as AnyObject, depth: 0)
+    }
+
+    private static func isJSONObject(_ object: AnyObject, depth: Int) -> Bool {
         guard depth <= maxDepth else { return false }
-        if value is NSNull || value is String {
+        let type = CFGetTypeID(object)
+        if type == stringType || type == booleanType || type == nullType {
             return true
         }
-        if let number = value as? NSNumber {
-            if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                return true
+        if type == numberType {
+            return unsafeBitCast(object, to: NSNumber.self).doubleValue.isFinite
+        }
+        if type == arrayType {
+            let array = unsafeBitCast(object, to: CFArray.self)
+            for index in 0..<CFArrayGetCount(array) {
+                guard let element = CFArrayGetValueAtIndex(array, index),
+                      isJSONObject(Unmanaged<AnyObject>.fromOpaque(element).takeUnretainedValue(), depth: depth + 1)
+                else { return false }
             }
-            return number.doubleValue.isFinite
+            return true
         }
-        if let array = value as? [Any] {
-            return array.allSatisfy { isJSONValue($0, depth: depth + 1) }
-        }
-        if let object = value as? [String: Any] {
-            return object.values.allSatisfy { isJSONValue($0, depth: depth + 1) }
-        }
-        if let dictionary = value as? NSDictionary {
-            return dictionary.allSatisfy { key, child in
-                key is String && isJSONValue(child, depth: depth + 1)
+        if type == dictionaryType {
+            let dictionary = unsafeBitCast(object, to: CFDictionary.self)
+            let count = CFDictionaryGetCount(dictionary)
+            let keys = UnsafeMutablePointer<UnsafeRawPointer?>.allocate(capacity: count)
+            let values = UnsafeMutablePointer<UnsafeRawPointer?>.allocate(capacity: count)
+            defer {
+                keys.deallocate()
+                values.deallocate()
             }
+            CFDictionaryGetKeysAndValues(dictionary, keys, values)
+            for index in 0..<count {
+                guard let key = keys[index], let value = values[index],
+                      CFGetTypeID(Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()) == stringType,
+                      isJSONObject(Unmanaged<AnyObject>.fromOpaque(value).takeUnretainedValue(), depth: depth + 1)
+                else { return false }
+            }
+            return true
         }
         return false
     }

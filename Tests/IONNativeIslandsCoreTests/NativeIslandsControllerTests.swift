@@ -82,6 +82,13 @@
             wait(for: [completed], timeout: 5)
         }
 
+        func testACommandWithParamsThatAreNotJSONIsRefused() {
+            let controller = NativeIslandsController { _, _ in }
+            var refusal: String?
+            controller.command(island: "map-1", type: "acme.map", method: "update", params: ["at": Date()]) { refusal = $0 }
+            XCTAssertEqual(refusal, "invalid_request")
+        }
+
         func testDisposedViewCannotEmitIntoItsReplacement() throws {
             let type = "fixture.eventLifetime"
             var created: [ProbeIsland] = []

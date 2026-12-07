@@ -48,7 +48,6 @@
                 island: island,
                 type: requestedType,
                 method: method,
-                params: params,
                 instance: instance
             ) {
             case .success(let valid):
