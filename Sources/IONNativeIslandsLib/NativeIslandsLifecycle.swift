@@ -152,6 +152,7 @@
         func dispose() {
             stopWaitingForLaunchFrameTypes()
             flushLaunchSave()
+            launch.clearIfStillEmpty()
             destroyIslands()
             launch.rewind()
         }

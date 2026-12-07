@@ -148,6 +148,10 @@
         /// Each island's properties as last created or updated, cached with it.
         private var properties: [String: [String: Any]] = [:]
         private var canvasColor: String?
+        /// The last save found a launch screen without islands. The record is cleared if that is still
+        /// so when the launch window closes or the host goes: a layout sent before the page's islands
+        /// exist must not delete the last good record.
+        private var clearPending = false
 
         /// Whether the launch frame shows, until the page lays out.
         var showing: Bool {
@@ -228,9 +232,10 @@
         }
 
         /// Caches the `components` shown fixed to the screen, in paint `order`, for the next launch,
-        /// while `saving`.
+        /// while `saving`. The record is replaced only once the page has created every one of them.
         func save(order: [String], components: [String: IslandComponent], type: (String) -> String?) {
-            guard saving else { return }
+            guard saving, case .live(let since) = phase else { return }
+            var complete = true
             let entries: [NativeIslandsLaunchCache.Entry] = order.compactMap { id in
                 guard
                     let component = components[id],
@@ -247,17 +252,37 @@
                 else {
                     return nil
                 }
-                return NativeIslandsLaunchCache.Entry(component: component, type: type, properties: properties[id] ?? [:])
+                guard let created = properties[id] else {
+                    complete = false
+                    return nil
+                }
+                return NativeIslandsLaunchCache.Entry(component: component, type: type, properties: created)
+            }
+            guard complete else {
+                clearPending = false
+                return
             }
             guard !entries.isEmpty else {
                 // A launch screen without islands to show first must not show another screen's.
-                store.removeObject(forKey: NativeIslandsLaunchCache.storageKey)
+                guard !clearPending else { return }
+                clearPending = true
+                let closes = since + NativeIslandsLaunchCache.launchWindow - CACurrentMediaTime()
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(closes, 0)) { [weak self] in
+                    self?.clearIfStillEmpty()
+                }
                 return
             }
+            clearPending = false
             NativeIslandsLaunchCache.save(
                 NativeIslandsLaunchCache.Snapshot(canvasColor: canvasColor, order: entries.map(\.component.id), entries: entries),
                 to: store
             )
+        }
+
+        func clearIfStillEmpty() {
+            guard clearPending else { return }
+            clearPending = false
+            store.removeObject(forKey: NativeIslandsLaunchCache.storageKey)
         }
     }
 #endif

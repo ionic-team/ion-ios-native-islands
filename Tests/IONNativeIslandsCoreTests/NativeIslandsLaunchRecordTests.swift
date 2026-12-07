@@ -52,6 +52,19 @@
             )
         }
 
+        private func component(id: String, type: String, y: Double) -> [String: Any] {
+            [
+                "id": id,
+                "type": type,
+                "plane": "overlay",
+                "coordinateSpace": "viewport",
+                "scrollPath": [String](),
+                "interactive": true,
+                "active": true,
+                "rect": ["x": 0, "y": y, "w": 402, "h": 100, "r": [0, 0, 0, 0]],
+            ]
+        }
+
         /// A controller on a WebView in `parent`, with the launch cache on or off while it installs.
         private func makeController(in parent: UIView, showLaunchFrame: Bool) -> NativeIslandsController {
             let webView = WKWebView(frame: parent.bounds)
@@ -62,6 +75,10 @@
             controller.ensureContainer(webView: webView)
             controller.launchCacheEnabled = true
             return controller
+        }
+
+        private func savedProperties(_ id: String) -> [String: Any]? {
+            NativeIslandsLaunchCache.load(from: store)?.entries.first { $0.component.id == id }?.properties
         }
 
         /// Capacitor loads plugins in no fixed order, so the plugin that registers a cached type can
@@ -97,6 +114,56 @@
             XCTAssertEqual(list.created.first?["items"] as? [String], ["Salut"])
             XCTAssertNotNil(header.view.superview)
             XCTAssertNotNil(list.view.superview)
+        }
+
+        func testALayoutSavedBeforeItsIslandsAreCreatedKeepsTheLastRecord() {
+            let cachedType = uniqueType("cached")
+            let pageType = uniqueType("page")
+            NativeIslandsRegistry.register(componentName: cachedType) { RecordingIsland() }
+            NativeIslandsRegistry.register(componentName: pageType) { RecordingIsland() }
+            seedRecord([entry(id: "cached", type: cachedType, y: 0, properties: ["name": "Camille"])])
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let controller = makeController(in: parent, showLaunchFrame: false)
+            defer { controller.dispose() }
+            let layOut = {
+                controller.applyLayout(
+                    components: [self.component(id: "fresh", type: pageType, y: 0)],
+                    order: ["fresh"],
+                    exclusions: [:],
+                    cutouts: [:],
+                    failure: { XCTFail("\($0): \($1)") }
+                )
+            }
+
+            // The page lays out first, and its creates follow in a later turn. A reset writes the
+            // save the layout asked for.
+            layOut()
+            controller.reset()
+            XCTAssertEqual(savedProperties("cached")?["name"] as? String, "Camille")
+            XCTAssertNil(savedProperties("fresh"))
+
+            layOut()
+            controller.command(island: "fresh", type: pageType, method: "create", params: ["name": "Léa"], instance: 1) { _ in }
+            controller.reset()
+            XCTAssertNil(savedProperties("cached"))
+            XCTAssertEqual(savedProperties("fresh")?["name"] as? String, "Léa")
+        }
+
+        func testAnEarlyLayoutWithoutIslandsKeepsTheLastRecordUntilTheHostGoes() {
+            let cachedType = uniqueType("cached")
+            NativeIslandsRegistry.register(componentName: cachedType) { RecordingIsland() }
+            seedRecord([entry(id: "cached", type: cachedType, y: 0, properties: ["name": "Camille"])])
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let controller = makeController(in: parent, showLaunchFrame: false)
+
+            controller.applyLayout(components: [], order: [], exclusions: [:], cutouts: [:], failure: { XCTFail("\($0): \($1)") })
+            controller.reset()
+            XCTAssertEqual(savedProperties("cached")?["name"] as? String, "Camille")
+
+            controller.dispose()
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
         }
     }
 #endif
