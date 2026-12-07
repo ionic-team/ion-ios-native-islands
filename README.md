@@ -103,6 +103,11 @@ properties, in `UserDefaults` (`launchCacheStore`, `.standard` by default). The 
 shows them before the page lays out. Set `launchCacheEnabled = false` on the controller to
 turn this off.
 
+A host that shows a view before it creates its WebView can show these islands in it:
+`NativeIslandsFirstFrame.makeView()` returns them on a layer that takes no touches, or `nil`.
+Size it to the WebView's frame and keep it in the WebView's superview until the controller
+installs its container, which takes the islands over instead of making them again.
+
 ## Whole-scene effects
 
 Shell integrations can find the rigid native scene that contains the WebView and

@@ -158,10 +158,11 @@
             phase == .frozen
         }
 
-        /// The frame to show, while the cache is on and the page has shown nothing yet.
-        func cached() -> NativeIslandsLaunchCache.Snapshot? {
+        /// The frame to show, `shown` when a first frame shows it already, while the cache is on and
+        /// the page has shown nothing yet.
+        func cached(_ shown: NativeIslandsLaunchCache.Snapshot? = nil) -> NativeIslandsLaunchCache.Snapshot? {
             guard enabled, phase == .waiting else { return nil }
-            return NativeIslandsLaunchCache.load(from: store)
+            return shown ?? NativeIslandsLaunchCache.load(from: store)
         }
 
         /// The launch frame is showing `entries`, created with their cached properties.

@@ -157,11 +157,16 @@
             launch.rewind()
         }
 
-        /// Shows the cached launch frame when the container is installed before the page lays out. When
-        /// one of its types is not registered yet, it shows once the last one is, unless the page lays
-        /// out first.
-        func showLaunchFrame() {
-            guard islands.isEmpty, let snapshot = launch.cached() else {
+        /// Shows the cached launch frame when the container is installed before the page lays out, with
+        /// the islands a first frame made for it. When one of its types is not registered yet, it shows
+        /// once the last one is, unless the page lays out first.
+        func showLaunchFrame(
+            firstFrame: (snapshot: NativeIslandsLaunchCache.Snapshot, islands: [String: NativeIsland])? = nil
+        ) {
+            var made = firstFrame?.islands ?? [:]
+            // The first frame's islands not taken over here.
+            defer { made.values.forEach { $0.onDestroy() } }
+            guard islands.isEmpty, let snapshot = launch.cached(firstFrame?.snapshot) else {
                 stopWaitingForLaunchFrameTypes()
                 return
             }
@@ -174,7 +179,12 @@
             for entry in snapshot.entries {
                 let id = entry.component.id
                 _ = state.registerType(id: id, type: entry.type)
-                guard constructIsland(id: id, type: entry.type) != nil else { continue }
+                if let registration = NativeIslandsRegistry.factories.entry(for: entry.type),
+                   let island = made.removeValue(forKey: id) {
+                    showIsland(id: id, island, accessibility: registration.accessibility)
+                } else {
+                    guard constructIsland(id: id, type: entry.type) != nil else { continue }
+                }
                 shown.append(entry)
             }
             guard !shown.isEmpty else { return }
@@ -188,7 +198,7 @@
             )
             // Created once placed: an island created in its 1x1 hidden host lays out for that size first,
             // and a list then keeps the scroll offset of that layout.
-            for entry in shown {
+            for entry in shown where firstFrame?.islands[entry.component.id] == nil {
                 islands[entry.component.id]?.create(properties: entry.properties)
             }
             container.setCompositingActive(
@@ -263,20 +273,30 @@
                 reportError(id: id, reason: "handler_failed: factory_failed:\(type):\(String(describing: Swift.type(of: error)))")
                 return nil
             }
+            showIsland(id: id, component, accessibility: registration.accessibility, replacing: replacing)
+            return component
+        }
+
+        /// Keeps `component` as island `id` and puts its view in the container.
+        private func showIsland(
+            id: String,
+            _ component: NativeIsland,
+            accessibility: NativeIslandAccessibility,
+            replacing: Bool = false
+        ) {
             islands[id] = component
             bindEventSink(id: id, component: component)
             installContainer()
             if replacing {
                 container.replaceIslandView(id: id, view: component.view)
             } else {
-                container.registerIsland(id: id, view: component.view, accessibility: registration.accessibility)
+                container.registerIsland(id: id, view: component.view, accessibility: accessibility)
             }
             if resumed {
                 component.onResume()
             } else {
                 component.onPause()
             }
-            return component
         }
 
         private func bindEventSink(id: String, component: NativeIsland) {

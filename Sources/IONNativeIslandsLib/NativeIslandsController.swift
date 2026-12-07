@@ -75,7 +75,7 @@
             container.onIslandVisibility = { [weak islands] id, visible in
                 islands?.setViewportVisible(visible, id: id)
             }
-            islands.showLaunchFrame()
+            islands.showLaunchFrame(firstFrame: NativeIslandsFirstFrame.take(beside: webView))
         }
 
         /// Checks and applies an `applyLayout` payload, in order and with its `fence` in its page's
