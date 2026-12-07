@@ -88,6 +88,10 @@ A native host that places components itself, such as a native list's cells, can 
 one with `NativeIslandsRegistry.make(componentName:)`. It returns `nil` for an unknown
 name or a throwing factory, and the caller owns the component's lifecycle.
 
+A `nativeTestId` string property becomes the component view's `accessibilityIdentifier`,
+so UI tests such as XCUITest find it. A host that creates components itself applies it
+with `NativeIslandTestId.apply(_:to:)` after `create` and `update`.
+
 `onResume`, `onPause`, `onDestroy`, and `setViewportVisible` have default
 implementations. Components that own active resources should use those callbacks
 to stop work while backgrounded, offscreen, or disposed.

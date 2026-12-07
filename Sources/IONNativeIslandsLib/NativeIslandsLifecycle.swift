@@ -302,6 +302,7 @@
             command: NIIslandCommand,
             properties: [String: Any]
         ) {
+            NativeIslandTestId.apply(properties, to: island)
             switch command {
             case .create(let instance):
                 if launch.created(id, properties: properties) {
@@ -329,6 +330,7 @@
                     }
                     island.onDestroy()
                     replacement.create(properties: properties)
+                    NativeIslandTestId.apply(properties, to: replacement)
                 }
             case .update:
                 launch.merge(id, properties: properties)

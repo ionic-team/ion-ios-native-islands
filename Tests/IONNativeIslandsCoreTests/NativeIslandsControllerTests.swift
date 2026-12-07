@@ -172,6 +172,38 @@
             XCTAssertEqual(events.values.map { $0.1["instance"] as? Int }, [1, 2])
         }
 
+        func testAnIslandsTestIdNamesItsView() throws {
+            let type = "fixture.testId"
+            var created: [ProbeIsland] = []
+            NativeIslandsRegistry.register(componentName: type) {
+                let island = ProbeIsland()
+                created.append(island)
+                return island
+            }
+            let fixture = fixture { _, _ in }
+            defer { fixture.controller.dispose() }
+            var component = layout(type: type).components[0]
+            component["scrollPath"] = [String]()
+            fixture.controller.applyLayout(
+                components: [component],
+                order: ["gallery-island"],
+                exclusions: [:],
+                cutouts: [:],
+                failure: { XCTFail("\($0): \($1)") }
+            )
+            for instance in [1, 2] {
+                fixture.controller.command(
+                    island: "gallery-island",
+                    type: type,
+                    method: "create",
+                    params: ["nativeTestId": "gallery"],
+                    instance: instance
+                ) { XCTAssertNil($0) }
+                XCTAssertEqual(try XCTUnwrap(created.last).view.accessibilityIdentifier, "gallery")
+            }
+            XCTAssertEqual(created.count, 2)
+        }
+
         func testMissingScrollerRejectsLayoutThenReusesIslandWhenItAppears() {
             let type = "fixture.scrollRetry"
             var created: [ProbeIsland] = []
