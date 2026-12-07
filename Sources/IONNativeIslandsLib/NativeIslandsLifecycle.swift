@@ -16,6 +16,9 @@
         /// Saves the launch frame once before the main run loop next waits, however many layouts and
         /// commands ask in that turn.
         private var launchSave: NativeIslandsCommitObserver?
+        /// Watches registrations while the launch frame waits for a type: Capacitor loads plugins in no
+        /// fixed order, so the plugin that registers one can load after this one.
+        private var launchFrameTypesWait: NSObjectProtocol?
         /// Installs the container, if it is not yet, before an island's view is put in it.
         var installContainer: () -> Void = {}
 
@@ -27,6 +30,10 @@
             self.container = container
             self.launch = launch
             self.events = events
+        }
+
+        deinit {
+            stopWaitingForLaunchFrameTypes()
         }
 
         /// Runs a `command` for island `island`, or buffers it until the island mounts. Returns why it
@@ -143,20 +150,25 @@
 
         /// Destroys every island. A launch frame showing shows again when the container is next installed.
         func dispose() {
+            stopWaitingForLaunchFrameTypes()
             flushLaunchSave()
             destroyIslands()
             launch.rewind()
         }
 
-        /// Shows the cached launch frame when the container is installed before the page lays out.
+        /// Shows the cached launch frame when the container is installed before the page lays out. When
+        /// one of its types is not registered yet, it shows once the last one is, unless the page lays
+        /// out first.
         func showLaunchFrame() {
-            guard
-                islands.isEmpty,
-                let snapshot = launch.cached(),
-                snapshot.entries.allSatisfy({ NativeIslandsRegistry.factories.entry(for: $0.type) != nil })
-            else {
+            guard islands.isEmpty, let snapshot = launch.cached() else {
+                stopWaitingForLaunchFrameTypes()
                 return
             }
+            guard snapshot.entries.allSatisfy({ NativeIslandsRegistry.factories.entry(for: $0.type) != nil }) else {
+                waitForLaunchFrameTypes()
+                return
+            }
+            stopWaitingForLaunchFrameTypes()
             var shown: [NativeIslandsLaunchCache.Entry] = []
             for entry in snapshot.entries {
                 let id = entry.component.id
@@ -179,6 +191,23 @@
                 canvasColor: NICanvasColor(snapshot.canvasColor)?.uiColor
             )
             launch.show(shown, canvasColor: snapshot.canvasColor)
+        }
+
+        private func waitForLaunchFrameTypes() {
+            guard launchFrameTypesWait == nil else { return }
+            launchFrameTypesWait = NotificationCenter.default.addObserver(
+                forName: NativeIslandsRegistry.didRegister,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                onMain { self?.showLaunchFrame() }
+            }
+        }
+
+        private func stopWaitingForLaunchFrameTypes() {
+            guard let launchFrameTypesWait else { return }
+            NotificationCenter.default.removeObserver(launchFrameTypesWait)
+            self.launchFrameTypesWait = nil
         }
 
         func saveLaunchFrame() {

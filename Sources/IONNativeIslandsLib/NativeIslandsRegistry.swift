@@ -5,6 +5,9 @@
         static let factories =
             NIIslandFactoryRegistry<() throws -> NativeIsland>()
 
+        /// Posted on the registering thread each time a component type is registered.
+        static let didRegister = Notification.Name("io.ionic.nativeislands.registry.didRegister")
+
         /// Registers a native component type before its custom element is mounted. A name registered
         /// again replaces its factory.
         public static func register(
@@ -21,6 +24,7 @@
                 accessibility: accessibility,
                 factory: factory
             )
+            NotificationCenter.default.post(name: didRegister, object: nil)
         }
 
         /// Makes a registered component for a native host that places it itself (a native list's cells),
