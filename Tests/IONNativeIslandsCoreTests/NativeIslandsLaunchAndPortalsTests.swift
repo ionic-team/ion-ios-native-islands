@@ -9,11 +9,14 @@
             let view = UIView()
             var eventSink: ((String, [String: Any]) -> Void)?
             var createCalls: [[String: Any]] = []
+            /// The view's size at each create: an island lays out for the size it is created at.
+            var createdAtSizes: [CGSize] = []
             var updateCalls: [[String: Any]] = []
             var destroyCalls = 0
 
             func create(properties: [String: Any]) {
                 createCalls.append(properties)
+                createdAtSizes.append(view.bounds.size)
             }
 
             func update(properties: [String: Any]) {
@@ -308,6 +311,33 @@
             // Adopted by the page, it is the page's now: a reset destroys it.
             controller2.reset()
             XCTAssertEqual(frozenIsland.destroyCalls, 1)
+        }
+
+        func testTheLaunchFrameCreatesItsIslandsAtTheirCachedSize() throws {
+            let type = "fixture.sizedLaunchIsland"
+            var created: [TrackingIsland] = []
+            NativeIslandsRegistry.register(componentName: type) {
+                let island = TrackingIsland()
+                created.append(island)
+                return island
+            }
+            let suiteName = "io.ionic.nativeislands.tests.\(UUID().uuidString)"
+            let store = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+            defer { store.removePersistentDomain(forName: suiteName) }
+            seedLaunchCache(type: type, store: store)
+            created.removeAll()
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let webView = WKWebView(frame: parent.bounds)
+            parent.addSubview(webView)
+            let controller = NativeIslandsController { _, _ in }
+            controller.launchCacheEnabled = true
+            controller.launchCacheStore = store
+            controller.ensureContainer(webView: webView)
+            defer { controller.dispose() }
+
+            let island = try XCTUnwrap(created.first)
+            XCTAssertEqual(island.createdAtSizes, [CGSize(width: 180, height: 180)])
         }
     }
 #endif

@@ -174,8 +174,7 @@
             for entry in snapshot.entries {
                 let id = entry.component.id
                 _ = state.registerType(id: id, type: entry.type)
-                guard let island = constructIsland(id: id, type: entry.type) else { continue }
-                island.create(properties: entry.properties)
+                guard constructIsland(id: id, type: entry.type) != nil else { continue }
                 shown.append(entry)
             }
             guard !shown.isEmpty else { return }
@@ -187,6 +186,11 @@
                 exclusions: [:],
                 cutouts: [:]
             )
+            // Created once placed: an island created in its 1x1 hidden host lays out for that size first,
+            // and a list then keeps the scroll offset of that layout.
+            for entry in shown {
+                islands[entry.component.id]?.create(properties: entry.properties)
+            }
             container.setCompositingActive(
                 shown.contains { $0.component.plane == .underlay },
                 canvasColor: NICanvasColor(snapshot.canvasColor)?.uiColor
