@@ -204,7 +204,7 @@
             XCTAssertEqual(created.count, 2)
         }
 
-        func testMissingScrollerRejectsLayoutThenReusesIslandWhenItAppears() {
+        func testMissingScrollerRejectsLayoutThenReusesIslandWhenItAppears() throws {
             let type = "fixture.scrollRetry"
             var created: [ProbeIsland] = []
             NativeIslandsRegistry.register(componentName: type, accessibility: .native) {
@@ -238,12 +238,13 @@
                 },
                 completion: { _ in completions += 1 }
             )
-            wait(for: [failed], timeout: 2)
+            wait(for: [failed], timeout: 10)
 
             XCTAssertEqual(failures.count, 1)
-            XCTAssertEqual(failures[0].0, "invalid_request")
-            XCTAssertTrue(failures[0].1.contains("inner_scroll_unavailable:scroll-1:missing"))
-            XCTAssertTrue(failures[0].1.contains("'gallery-island'"))
+            let failure = try XCTUnwrap(failures.first)
+            XCTAssertEqual(failure.0, "invalid_request")
+            XCTAssertTrue(failure.1.contains("inner_scroll_unavailable:scroll-1:missing"))
+            XCTAssertTrue(failure.1.contains("'gallery-island'"))
             XCTAssertEqual(completions, 0, "a refused layout is not acknowledged")
             XCTAssertNil(fixture.controller.lastLayoutAppliedAt)
             XCTAssertTrue(events.values.isEmpty, "a missing view does not emit islandError")

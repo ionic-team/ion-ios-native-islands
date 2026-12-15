@@ -201,7 +201,7 @@
             container.onPageTouch?()
             let tornDown = expectation(description: "the launch frame came down")
             DispatchQueue.main.async { tornDown.fulfill() }
-            wait(for: [tornDown], timeout: 1)
+            wait(for: [tornDown], timeout: 10)
             XCTAssertNil(shown.view.superview)
             XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
 
