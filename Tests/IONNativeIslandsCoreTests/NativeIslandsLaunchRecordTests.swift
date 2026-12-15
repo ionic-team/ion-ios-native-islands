@@ -165,5 +165,56 @@
             controller.dispose()
             XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
         }
+
+        func testOnlyAFirstLayoutSoonAfterLaunchIsCachedAndOnlyWhileTheScreenSettles() {
+            XCTAssertTrue(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 2, now: 4))
+            XCTAssertFalse(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 2, now: 6))
+            // A page that loads the islands with a later screen sends its first layout only once there.
+            XCTAssertFalse(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 90, now: 90))
+        }
+
+        func testLoadingRemovesARecordFromBeforeTheLaunchWindowRule() {
+            store.set(Data("{}".utf8), forKey: NativeIslandsLaunchCache.oldStorageKey)
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+            XCTAssertNil(store.object(forKey: NativeIslandsLaunchCache.oldStorageKey))
+        }
+
+        /// A page in use that has not laid out shows no islands, so a launch frame still up then
+        /// belongs to another screen.
+        func testATouchBeforeThePageLaysOutTakesTheLaunchFrameDownAndStopsSaving() throws {
+            let cachedType = uniqueType("cached")
+            var made: [RecordingIsland] = []
+            NativeIslandsRegistry.register(componentName: cachedType) {
+                let island = RecordingIsland()
+                made.append(island)
+                return island
+            }
+            seedRecord([entry(id: "cached", type: cachedType, y: 0, properties: ["name": "Camille"])])
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let controller = makeController(in: parent, showLaunchFrame: true)
+            defer { controller.dispose() }
+            let shown = try XCTUnwrap(made.first, "the launch frame did not show")
+            XCTAssertNotNil(shown.view.superview)
+
+            let container = try XCTUnwrap(parent.subviews.first?.subviews.lazy.compactMap { $0 as? NativeIslandsContainer }.first)
+            container.onPageTouch?()
+            let tornDown = expectation(description: "the launch frame came down")
+            DispatchQueue.main.async { tornDown.fulfill() }
+            wait(for: [tornDown], timeout: 1)
+            XCTAssertNil(shown.view.superview)
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+
+            controller.applyLayout(
+                components: [component(id: "later", type: cachedType, y: 0)],
+                order: ["later"],
+                exclusions: [:],
+                cutouts: [:],
+                failure: { XCTFail("\($0): \($1)") }
+            )
+            controller.command(island: "later", type: cachedType, method: "create", params: ["name": "Léa"], instance: 1) { _ in }
+            controller.reset()
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+        }
     }
 #endif

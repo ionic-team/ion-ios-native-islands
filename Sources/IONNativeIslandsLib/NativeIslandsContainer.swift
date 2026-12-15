@@ -38,6 +38,8 @@
         let innerScroll = NativeIslandsScrollCoordinator()
         let motions: NativeIslandsMotions
         var onIslandVisibility: ((String, Bool) -> Void)?
+        /// Called as a touch begins over the WebView, once or more for each touch.
+        var onPageTouch: (() -> Void)?
         private var scrollObservation: NSKeyValueObservation?
         private var zoomObservation: NSKeyValueObservation?
         var panes: [String: Pane] = [:]
@@ -273,7 +275,11 @@
         )
             -> UIView? {
             // Nil leaves the touch to the page under this view.
-            guard webView != nil, !inLeadingEdge(point) else { return nil }
+            guard webView != nil else { return nil }
+            if event?.type == .touches, bounds.contains(point) {
+                onPageTouch?()
+            }
+            guard !inLeadingEdge(point) else { return nil }
             let frame = motions.frame()
             // The topmost island under the point owns the touch, unless it is not interactive or the
             // page excludes the point. Only its own views take it: one it declines (beside a floating

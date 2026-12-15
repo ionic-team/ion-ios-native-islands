@@ -100,7 +100,10 @@ to stop work while backgrounded, offscreen, or disposed.
 
 The islands fixed to the screen in the first layouts after launch are cached, with their
 properties, in `UserDefaults` (`launchCacheStore`, `.standard` by default). The next launch
-shows them before the page lays out. Set `launchCacheEnabled = false` on the controller to
+shows them before the page lays out. Only a page that lays out within 10 seconds of launch,
+before the person touches it, is cached: a page that loads Native Islands with a later screen
+does not replace the screen the app opens on. A touch before the page lays out takes the
+cached islands down and clears them. Set `launchCacheEnabled = false` on the controller to
 turn this off.
 
 A host that shows a view before it creates its WebView can show these islands in it:

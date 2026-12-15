@@ -3,11 +3,21 @@
     import UIKit
 
     enum NativeIslandsLaunchCache {
-        static let storageKey = "io.ionic.nativeislands.launchCache.v1"
+        static let storageKey = "io.ionic.nativeislands.launchCache.v2"
+        /// v1 could hold a screen the person moved to, laid out long after launch.
+        static let oldStorageKey = "io.ionic.nativeislands.launchCache.v1"
 
-        /// Only layouts from the first moments after launch write the cache: it stands for the screen
-        /// the app opens on, not a page the person moved to later.
+        /// Only layouts from the first moments after launch write the cache, and only before the person
+        /// touches the page: it stands for the screen the app opens on, not a page they moved to later.
+        /// The page's first layout must come within `firstLayoutWindow` of launch, since a page that
+        /// loads the islands with a later screen sends none before it, and the cache takes layouts for
+        /// `launchWindow` from that first one, while the screen settles.
+        static let firstLayoutWindow: CFTimeInterval = 10
         static let launchWindow: CFTimeInterval = 3
+
+        static func inLaunchWindow(started: CFTimeInterval, firstLayout: CFTimeInterval, now: CFTimeInterval) -> Bool {
+            firstLayout - started <= firstLayoutWindow && now - firstLayout <= launchWindow
+        }
 
         struct Entry {
             var component: IslandComponent
@@ -74,6 +84,7 @@
         }
 
         static func load(from defaults: UserDefaults) -> Snapshot? {
+            defaults.removeObject(forKey: oldStorageKey)
             guard
                 let data = defaults.data(forKey: storageKey),
                 let object = try? JSONSerialization.jsonObject(with: data),
@@ -148,6 +159,10 @@
         /// Each island's properties as last created or updated, cached with it.
         private var properties: [String: [String: Any]] = [:]
         private var canvasColor: String?
+        /// When this launch frame started, with its controller and app.
+        private let startedAt = CACurrentMediaTime()
+        /// The person has touched the page, so what it shows from then on may be a screen they moved to.
+        private var touched = false
         /// The last save found a launch screen without islands. The record is cleared if that is still
         /// so when the launch window closes or the host goes: a layout sent before the page's islands
         /// exist must not delete the last good record.
@@ -161,7 +176,7 @@
         /// The frame to show, `shown` when a first frame shows it already, while the cache is on and
         /// the page has shown nothing yet.
         func cached(_ shown: NativeIslandsLaunchCache.Snapshot? = nil) -> NativeIslandsLaunchCache.Snapshot? {
-            guard enabled, phase == .waiting else { return nil }
+            guard enabled, phase == .waiting, !touched else { return nil }
             return shown ?? NativeIslandsLaunchCache.load(from: store)
         }
 
@@ -183,6 +198,22 @@
             }
             self.canvasColor = canvasColor
             return wasFrozen
+        }
+
+        /// The person touched the page. Returns whether the launch frame shows, with no layout from the
+        /// page yet: then it belongs to another screen, since the page is in use and shows no islands.
+        func pageTouched() -> Bool {
+            guard !touched else { return false }
+            touched = true
+            return phase == .frozen
+        }
+
+        /// Ends a launch frame that belongs to another screen and clears its record.
+        func discard() {
+            guard phase == .frozen else { return }
+            phase = .waiting
+            clearPending = false
+            store.removeObject(forKey: NativeIslandsLaunchCache.storageKey)
         }
 
         /// A host disposed while the launch frame shows shows it again when next installed.
@@ -226,10 +257,11 @@
             unclaimed.removeAll()
         }
 
-        /// Whether the cache is on and the page laid out within `launchWindow`, so a layout is cached.
+        /// Whether the cache is on, the person has not touched the page and it is in its launch window,
+        /// so a layout is cached.
         var saving: Bool {
-            guard enabled, case .live(let since) = phase else { return false }
-            return CACurrentMediaTime() - since <= NativeIslandsLaunchCache.launchWindow
+            guard enabled, !touched, case .live(let since) = phase else { return false }
+            return NativeIslandsLaunchCache.inLaunchWindow(started: startedAt, firstLayout: since, now: CACurrentMediaTime())
         }
 
         /// Caches the `components` shown fixed to the screen, in paint `order`, for the next launch,

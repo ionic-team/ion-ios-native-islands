@@ -57,6 +57,9 @@
             islands.installContainer = { [weak self] in
                 self?.ensureContainer(webView: nil)
             }
+            container.onPageTouch = { [weak islands] in
+                islands?.pageTouched()
+            }
         }
 
         public func ensureContainer(webView: WKWebView?) {
