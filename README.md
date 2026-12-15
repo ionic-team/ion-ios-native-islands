@@ -23,7 +23,7 @@ dependencies: [
 CocoaPods:
 
 ```ruby
-pod 'IONNativeIslandsLib', '~> 1.0.1'
+pod 'IONNativeIslandsLib', '~> 1.1.0'
 ```
 
 ## Register a native component

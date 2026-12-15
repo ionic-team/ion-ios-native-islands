@@ -1,3 +1,24 @@
+# [1.1.0](https://github.com/ionic-team/ion-ios-native-islands/compare/1.0.1...1.1.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* create launch frame islands at their cached size ([76beaab](https://github.com/ionic-team/ion-ios-native-islands/commit/76beaab03b2858730961c695abd8fb167b3eef4c))
+* keep the last launch record through layouts sent before the page creates its islands ([54711ea](https://github.com/ionic-team/ion-ios-native-islands/commit/54711ea6784bcae5585c97aa260ddfd6b1a55ca7))
+* save only the screen an app opens on as its launch frame ([#1](https://github.com/ionic-team/ion-ios-native-islands/issues/1)) ([1a37940](https://github.com/ionic-team/ion-ios-native-islands/commit/1a37940b29639587a571bd5cace5a7b0f1d96039))
+* show the launch frame when a cached type registers after the container installs ([0ecd69c](https://github.com/ionic-team/ion-ios-native-islands/commit/0ecd69c35ec22462d6066068616afdc10a042704))
+
+
+### Features
+
+* build the launch frame before the WebView exists ([affae85](https://github.com/ionic-team/ion-ios-native-islands/commit/affae85b37ee36573478804f63ab5587e7b34b58))
+* name an island's view by its test ID ([1a12a54](https://github.com/ionic-team/ion-ios-native-islands/commit/1a12a54219f7048986d8e4cee6f6f908976e4fc6))
+
+
+### Performance Improvements
+
+* check what the page sends by its Core Foundation types ([602e35e](https://github.com/ionic-team/ion-ios-native-islands/commit/602e35ef0d4947866d2c6dbbdee3611ae1f6da3f))
+
 ## [1.0.1](https://github.com/ionic-team/ion-ios-native-islands/compare/1.0.0...1.0.1) (2026-11-30)
 
 
