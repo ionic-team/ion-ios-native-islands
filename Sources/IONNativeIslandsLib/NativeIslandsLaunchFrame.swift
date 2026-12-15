@@ -19,6 +19,37 @@
             firstLayout - started <= firstLayoutWindow && now - firstLayout <= launchWindow
         }
 
+        /// Whether the snapshot can show `component` as a square box at its rect. A launch starts with
+        /// every scroller at its top, where the rect already puts an island, so one inside scrollers or
+        /// clips is kept when they leave all of it showing; one its scrollers or clips would cut, or that
+        /// a scroller or clip moves, is not.
+        static func keepsWhole(_ component: IslandComponent, scroller: (String) -> IslandScrollContainer?) -> Bool {
+            guard let rect = component.rect else { return false }
+            var bounds: [(rect: IslandRect, space: NICoordinateSpace)] = []
+            for id in component.scrollPath {
+                guard
+                    let container = scroller(id),
+                    container.sticky == nil,
+                    container.motionPath.isEmpty,
+                    container.linear == .identity
+                else {
+                    return false
+                }
+                bounds.append((container.rect, container.coordinateSpace))
+            }
+            for clip in component.clips {
+                guard clip.sticky == nil, clip.motionPath.isEmpty else { return false }
+                bounds.append((clip.rect, clip.coordinateSpace))
+            }
+            // Half a CSS px of slack for the page's rounding.
+            return bounds.allSatisfy { bound in
+                bound.space == component.coordinateSpace &&
+                    rect.x >= bound.rect.x - 0.5 && rect.y >= bound.rect.y - 0.5 &&
+                    rect.x + rect.width <= bound.rect.x + bound.rect.width + 0.5 &&
+                    rect.y + rect.height <= bound.rect.y + bound.rect.height + 0.5
+            }
+        }
+
         struct Entry {
             var component: IslandComponent
             var type: String
@@ -264,20 +295,24 @@
             return NativeIslandsLaunchCache.inLaunchWindow(started: startedAt, firstLayout: since, now: CACurrentMediaTime())
         }
 
-        /// Caches the `components` shown fixed to the screen, in paint `order`, for the next launch,
-        /// while `saving`. The record is replaced only once the page has created every one of them.
-        func save(order: [String], components: [String: IslandComponent], type: (String) -> String?) {
+        /// Caches the `components` the snapshot can show, in paint `order`, for the next launch, while
+        /// `saving`. The record is replaced only once the page has created every one of them.
+        func save(
+            order: [String],
+            components: [String: IslandComponent],
+            scroller: (String) -> IslandScrollContainer?,
+            type: (String) -> String?
+        ) {
             guard saving, case .live(let since) = phase else { return }
             var complete = true
             let entries: [NativeIslandsLaunchCache.Entry] = order.compactMap { id in
                 guard
                     let component = components[id],
                     component.active,
-                    component.scrollPath.isEmpty,
-                    // The cache draws an island square at its rect, unclipped and unstuck.
+                    // The cache draws an island square at its rect, unscrolled, unclipped and unstuck.
                     component.transform == nil,
                     component.sticky == nil,
-                    component.clips.isEmpty,
+                    NativeIslandsLaunchCache.keepsWhole(component, scroller: scroller),
                     let rect = component.rect,
                     rect.width > 0,
                     rect.height > 0,

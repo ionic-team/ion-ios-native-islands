@@ -31,6 +31,10 @@
 
         var onChange: ((String) -> Void)?
 
+        func scrollContainer(id: String) -> IslandScrollContainer? {
+            containers[id]
+        }
+
         var componentIDs: [String] {
             Array(componentPaths.keys)
         }

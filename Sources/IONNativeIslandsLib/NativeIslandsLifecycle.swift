@@ -248,7 +248,12 @@
         /// Saves the launch frame now, if a save is waiting.
         private func flushLaunchSave() {
             guard launchSave != nil else { return }
-            launch.save(order: container.order, components: container.components, type: state.type(for:))
+            launch.save(
+                order: container.order,
+                components: container.components,
+                scroller: container.innerScroll.scrollContainer(id:),
+                type: state.type(for:)
+            )
             // Released last: its observer can be what runs this.
             launchSave = nil
         }
