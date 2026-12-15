@@ -3,11 +3,52 @@
     import UIKit
 
     enum NativeIslandsLaunchCache {
-        static let storageKey = "io.ionic.nativeislands.launchCache.v1"
+        static let storageKey = "io.ionic.nativeislands.launchCache.v2"
+        /// v1 could hold a screen the person moved to, laid out long after launch.
+        static let oldStorageKey = "io.ionic.nativeislands.launchCache.v1"
 
-        /// Only layouts from the first moments after launch write the cache: it stands for the screen
-        /// the app opens on, not a page the person moved to later.
+        /// Only layouts from the first moments after launch write the cache, and only before the person
+        /// touches the page: it stands for the screen the app opens on, not a page they moved to later.
+        /// The page's first layout must come within `firstLayoutWindow` of launch, since a page that
+        /// loads the islands with a later screen sends none before it, and the cache takes layouts for
+        /// `launchWindow` from that first one, while the screen settles.
+        static let firstLayoutWindow: CFTimeInterval = 10
         static let launchWindow: CFTimeInterval = 3
+
+        static func inLaunchWindow(started: CFTimeInterval, firstLayout: CFTimeInterval, now: CFTimeInterval) -> Bool {
+            firstLayout - started <= firstLayoutWindow && now - firstLayout <= launchWindow
+        }
+
+        /// Whether the snapshot can show `component` as a square box at its rect. A launch starts with
+        /// every scroller at its top, where the rect already puts an island, so one inside scrollers or
+        /// clips is kept when they leave all of it showing; one its scrollers or clips would cut, or that
+        /// a scroller or clip moves, is not.
+        static func keepsWhole(_ component: IslandComponent, scroller: (String) -> IslandScrollContainer?) -> Bool {
+            guard let rect = component.rect else { return false }
+            var bounds: [(rect: IslandRect, space: NICoordinateSpace)] = []
+            for id in component.scrollPath {
+                guard
+                    let container = scroller(id),
+                    container.sticky == nil,
+                    container.motionPath.isEmpty,
+                    container.linear == .identity
+                else {
+                    return false
+                }
+                bounds.append((container.rect, container.coordinateSpace))
+            }
+            for clip in component.clips {
+                guard clip.sticky == nil, clip.motionPath.isEmpty else { return false }
+                bounds.append((clip.rect, clip.coordinateSpace))
+            }
+            // Half a CSS px of slack for the page's rounding.
+            return bounds.allSatisfy { bound in
+                bound.space == component.coordinateSpace &&
+                    rect.x >= bound.rect.x - 0.5 && rect.y >= bound.rect.y - 0.5 &&
+                    rect.x + rect.width <= bound.rect.x + bound.rect.width + 0.5 &&
+                    rect.y + rect.height <= bound.rect.y + bound.rect.height + 0.5
+            }
+        }
 
         struct Entry {
             var component: IslandComponent
@@ -74,6 +115,7 @@
         }
 
         static func load(from defaults: UserDefaults) -> Snapshot? {
+            defaults.removeObject(forKey: oldStorageKey)
             guard
                 let data = defaults.data(forKey: storageKey),
                 let object = try? JSONSerialization.jsonObject(with: data),
@@ -148,6 +190,10 @@
         /// Each island's properties as last created or updated, cached with it.
         private var properties: [String: [String: Any]] = [:]
         private var canvasColor: String?
+        /// When this launch frame started, with its controller and app.
+        private let startedAt = CACurrentMediaTime()
+        /// The person has touched the page, so what it shows from then on may be a screen they moved to.
+        private var touched = false
         /// The last save found a launch screen without islands. The record is cleared if that is still
         /// so when the launch window closes or the host goes: a layout sent before the page's islands
         /// exist must not delete the last good record.
@@ -161,7 +207,7 @@
         /// The frame to show, `shown` when a first frame shows it already, while the cache is on and
         /// the page has shown nothing yet.
         func cached(_ shown: NativeIslandsLaunchCache.Snapshot? = nil) -> NativeIslandsLaunchCache.Snapshot? {
-            guard enabled, phase == .waiting else { return nil }
+            guard enabled, phase == .waiting, !touched else { return nil }
             return shown ?? NativeIslandsLaunchCache.load(from: store)
         }
 
@@ -183,6 +229,22 @@
             }
             self.canvasColor = canvasColor
             return wasFrozen
+        }
+
+        /// The person touched the page. Returns whether the launch frame shows, with no layout from the
+        /// page yet: then it belongs to another screen, since the page is in use and shows no islands.
+        func pageTouched() -> Bool {
+            guard !touched else { return false }
+            touched = true
+            return phase == .frozen
+        }
+
+        /// Ends a launch frame that belongs to another screen and clears its record.
+        func discard() {
+            guard phase == .frozen else { return }
+            phase = .waiting
+            clearPending = false
+            store.removeObject(forKey: NativeIslandsLaunchCache.storageKey)
         }
 
         /// A host disposed while the launch frame shows shows it again when next installed.
@@ -226,26 +288,31 @@
             unclaimed.removeAll()
         }
 
-        /// Whether the cache is on and the page laid out within `launchWindow`, so a layout is cached.
+        /// Whether the cache is on, the person has not touched the page and it is in its launch window,
+        /// so a layout is cached.
         var saving: Bool {
-            guard enabled, case .live(let since) = phase else { return false }
-            return CACurrentMediaTime() - since <= NativeIslandsLaunchCache.launchWindow
+            guard enabled, !touched, case .live(let since) = phase else { return false }
+            return NativeIslandsLaunchCache.inLaunchWindow(started: startedAt, firstLayout: since, now: CACurrentMediaTime())
         }
 
-        /// Caches the `components` shown fixed to the screen, in paint `order`, for the next launch,
-        /// while `saving`. The record is replaced only once the page has created every one of them.
-        func save(order: [String], components: [String: IslandComponent], type: (String) -> String?) {
+        /// Caches the `components` the snapshot can show, in paint `order`, for the next launch, while
+        /// `saving`. The record is replaced only once the page has created every one of them.
+        func save(
+            order: [String],
+            components: [String: IslandComponent],
+            scroller: (String) -> IslandScrollContainer?,
+            type: (String) -> String?
+        ) {
             guard saving, case .live(let since) = phase else { return }
             var complete = true
             let entries: [NativeIslandsLaunchCache.Entry] = order.compactMap { id in
                 guard
                     let component = components[id],
                     component.active,
-                    component.scrollPath.isEmpty,
-                    // The cache draws an island square at its rect, unclipped and unstuck.
+                    // The cache draws an island square at its rect, unscrolled, unclipped and unstuck.
                     component.transform == nil,
                     component.sticky == nil,
-                    component.clips.isEmpty,
+                    NativeIslandsLaunchCache.keepsWhole(component, scroller: scroller),
                     let rect = component.rect,
                     rect.width > 0,
                     rect.height > 0,

@@ -208,6 +208,19 @@
             launch.show(shown, canvasColor: snapshot.canvasColor)
         }
 
+        /// The person touched the page: a launch frame still showing, with no layout from the page,
+        /// belongs to another screen. It comes down and its record is cleared.
+        func pageTouched() {
+            guard launch.pageTouched() else { return }
+            // Not while the touch is being hit-tested against the islands it removes.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, launch.showing else { return }
+                destroyIslands()
+                container.setCompositingActive(false)
+                launch.discard()
+            }
+        }
+
         private func waitForLaunchFrameTypes() {
             guard launchFrameTypesWait == nil else { return }
             launchFrameTypesWait = NotificationCenter.default.addObserver(
@@ -235,7 +248,12 @@
         /// Saves the launch frame now, if a save is waiting.
         private func flushLaunchSave() {
             guard launchSave != nil else { return }
-            launch.save(order: container.order, components: container.components, type: state.type(for:))
+            launch.save(
+                order: container.order,
+                components: container.components,
+                scroller: container.innerScroll.scrollContainer(id:),
+                type: state.type(for:)
+            )
             // Released last: its observer can be what runs this.
             launchSave = nil
         }

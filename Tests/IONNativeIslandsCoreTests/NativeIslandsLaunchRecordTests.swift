@@ -165,5 +165,161 @@
             controller.dispose()
             XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
         }
+
+        func testOnlyAFirstLayoutSoonAfterLaunchIsCachedAndOnlyWhileTheScreenSettles() {
+            XCTAssertTrue(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 2, now: 4))
+            XCTAssertFalse(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 2, now: 6))
+            // A page that loads the islands with a later screen sends its first layout only once there.
+            XCTAssertFalse(NativeIslandsLaunchCache.inLaunchWindow(started: 0, firstLayout: 90, now: 90))
+        }
+
+        func testAnIslandItsScrollerAndClipsLeaveWholeIsKeptAndOneTheyCutIsNot() {
+            let zero = NICornerRadii(uniform: 0)
+            let screen = IslandScrollContainer(
+                id: "screen",
+                rect: IslandRect(x: 0, y: 56, width: 400, height: 800, cornerRadii: zero),
+                scrollPath: [],
+                contentWidth: 400,
+                contentHeight: 2000,
+                offsetX: 0,
+                offsetY: 120
+            )
+            let stage = IslandRegion(
+                rect: IslandRect(x: 0, y: 56, width: 400, height: 800, cornerRadii: zero),
+                scrollPath: [],
+                coordinateSpace: .document
+            )
+            func island(y: CGFloat) -> IslandComponent {
+                var component = IslandComponent(
+                    id: "button",
+                    rect: IslandRect(x: 24, y: y, width: 200, height: 40, cornerRadii: zero),
+                    scrollPath: ["screen"],
+                    plane: .overlay,
+                    coordinateSpace: .document,
+                    interactive: true,
+                    active: true
+                )
+                component.clips = [stage]
+                return component
+            }
+            let scrollers = ["screen": screen]
+            // Saved while scrolled: a launch starts at the top, where the rect already puts it.
+            XCTAssertTrue(NativeIslandsLaunchCache.keepsWhole(island(y: 80)) { scrollers[$0] })
+            XCTAssertFalse(NativeIslandsLaunchCache.keepsWhole(island(y: 830)) { scrollers[$0] }, "cut by the screen's edge")
+            XCTAssertFalse(NativeIslandsLaunchCache.keepsWhole(island(y: 1400)) { scrollers[$0] }, "below the screen")
+            XCTAssertFalse(NativeIslandsLaunchCache.keepsWhole(island(y: 80)) { _ in nil }, "a scroller it does not know")
+            var moving = screen
+            moving.motionPath = ["slide"]
+            XCTAssertFalse(NativeIslandsLaunchCache.keepsWhole(island(y: 80)) { _ in moving }, "a scroller that moves")
+        }
+
+        /// Almost every screen scrolls. The next launch shows its island where the page last placed
+        /// it, before the page lays out, and the page's layout then takes it over in place.
+        func testTheNextLaunchShowsAnIslandInAScrollingScreenWhereThePagePlacedIt() throws {
+            let type = uniqueType("button")
+            var made: [RecordingIsland] = []
+            NativeIslandsRegistry.register(componentName: type) {
+                let island = RecordingIsland()
+                made.append(island)
+                return island
+            }
+            let screen: [String: Any] = [
+                "id": "screen",
+                "rect": ["x": 0, "y": 56, "w": 402, "h": 818, "r": [0, 0, 0, 0]],
+                "scrollPath": [String](),
+                "coordinateSpace": "viewport",
+                "contentWidth": 402,
+                "contentHeight": 2000,
+                "offsetX": 0,
+                "offsetY": 0,
+            ]
+            var button = component(id: "button", type: type, y: 0)
+            button["scrollPath"] = ["screen"]
+            button["rect"] = ["x": 24, "y": 186, "w": 220, "h": 48, "r": [24, 24, 24, 24]]
+            let expected = CGRect(x: 24, y: 186, width: 220, height: 48)
+
+            let firstParent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let first = makeController(in: firstParent, showLaunchFrame: false)
+            defer { first.dispose() }
+            first.applyLayout(
+                components: [button],
+                scrollContainers: [screen],
+                order: ["button"],
+                exclusions: [:],
+                cutouts: [:],
+                failure: { XCTFail("\($0): \($1)") }
+            )
+            first.command(
+                island: "button",
+                type: type,
+                method: "create",
+                params: ["label": "Use precise location"],
+                instance: 1
+            ) { _ in }
+            first.reset()
+            XCTAssertEqual(savedProperties("button")?["label"] as? String, "Use precise location")
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let next = makeController(in: parent, showLaunchFrame: true)
+            defer { next.dispose() }
+            let shown = try XCTUnwrap(made.last, "the launch frame did not show")
+            XCTAssertEqual(shown.created.first?["label"] as? String, "Use precise location")
+            XCTAssertEqual(shown.view.convert(shown.view.bounds, to: parent), expected)
+
+            next.applyLayout(
+                components: [button],
+                scrollContainers: [screen],
+                order: ["button"],
+                exclusions: [:],
+                cutouts: [:],
+                failure: { XCTFail("\($0): \($1)") }
+            )
+            XCTAssertTrue(made.last === shown, "the page's layout built a second button")
+            XCTAssertEqual(shown.view.convert(shown.view.bounds, to: parent), expected)
+        }
+
+        func testLoadingRemovesARecordFromBeforeTheLaunchWindowRule() {
+            store.set(Data("{}".utf8), forKey: NativeIslandsLaunchCache.oldStorageKey)
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+            XCTAssertNil(store.object(forKey: NativeIslandsLaunchCache.oldStorageKey))
+        }
+
+        /// A page in use that has not laid out shows no islands, so a launch frame still up then
+        /// belongs to another screen.
+        func testATouchBeforeThePageLaysOutTakesTheLaunchFrameDownAndStopsSaving() throws {
+            let cachedType = uniqueType("cached")
+            var made: [RecordingIsland] = []
+            NativeIslandsRegistry.register(componentName: cachedType) {
+                let island = RecordingIsland()
+                made.append(island)
+                return island
+            }
+            seedRecord([entry(id: "cached", type: cachedType, y: 0, properties: ["name": "Camille"])])
+
+            let parent = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            let controller = makeController(in: parent, showLaunchFrame: true)
+            defer { controller.dispose() }
+            let shown = try XCTUnwrap(made.first, "the launch frame did not show")
+            XCTAssertNotNil(shown.view.superview)
+
+            let container = try XCTUnwrap(parent.subviews.first?.subviews.lazy.compactMap { $0 as? NativeIslandsContainer }.first)
+            container.onPageTouch?()
+            let tornDown = expectation(description: "the launch frame came down")
+            DispatchQueue.main.async { tornDown.fulfill() }
+            wait(for: [tornDown], timeout: 10)
+            XCTAssertNil(shown.view.superview)
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+
+            controller.applyLayout(
+                components: [component(id: "later", type: cachedType, y: 0)],
+                order: ["later"],
+                exclusions: [:],
+                cutouts: [:],
+                failure: { XCTFail("\($0): \($1)") }
+            )
+            controller.command(island: "later", type: cachedType, method: "create", params: ["name": "Léa"], instance: 1) { _ in }
+            controller.reset()
+            XCTAssertNil(NativeIslandsLaunchCache.load(from: store))
+        }
     }
 #endif
